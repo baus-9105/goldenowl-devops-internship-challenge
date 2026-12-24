@@ -1,8 +1,14 @@
 **/node_modules/
 **/dist
+tests/
 .git
+.gitignore
 npm-debug.log
 .coverage
 .coverage.*
+.eslintrc*
+.prettierrc*
 .env
+.env.*
 .aws
+Dockerfile
