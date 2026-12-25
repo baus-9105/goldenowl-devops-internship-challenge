@@ -10,8 +10,8 @@ FROM gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY --from=deps --chown=node:node /app/node_modules ./node_modules
-COPY --chown=node:node . .
+COPY --from=deps --chown=nonroot:nonroot /app/node_modules ./node_modules
+COPY --chown=nonroot:nonroot . .
 
 EXPOSE 3000
 CMD ["index.js"]
