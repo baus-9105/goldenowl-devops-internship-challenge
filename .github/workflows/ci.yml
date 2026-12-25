@@ -54,13 +54,13 @@ jobs:
         run: |
           docker build \
             -f Dockerfile \
-            -t goldenowl-:${{ github.sha }} \
+            -t goldenowl:${{ github.sha }} \
             .
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: goldenowl-:${{ github.sha }}
+          image-ref: goldenowl:${{ github.sha }}
           format: 'table'
           exit-code: '1'
           ignore-unfixed: true
