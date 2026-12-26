@@ -60,6 +60,13 @@ resource "aws_launch_template" "app" {
   tags = merge(var.common_tags, {
     Name = "GoldenOwl-Launch-Template"
   })
+
+  lifecycle {
+    ignore_changes = [
+      default_version,
+      user_data,
+    ]
+  }
 }
 
 resource "aws_autoscaling_group" "app" {
@@ -102,5 +109,21 @@ resource "aws_autoscaling_group" "app" {
 
   lifecycle {
     create_before_destroy = true
+    ignore_changes        = [desired_capacity]
+  }
+}
+
+resource "aws_autoscaling_policy" "cpu_target_tracking" {
+  name                      = "goldenowl-cpu-target-tracking"
+  autoscaling_group_name    = aws_autoscaling_group.app.name
+  policy_type               = "TargetTrackingScaling"
+  estimated_instance_warmup = 120
+
+  target_tracking_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ASGAverageCPUUtilization"
+    }
+
+    target_value = 60.0
   }
 }

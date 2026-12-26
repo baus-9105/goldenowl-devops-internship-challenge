@@ -33,6 +33,16 @@ output "app_sg_id" {
   value       = module.network.app_sg_id
 }
 
+output "launch_template_id" {
+  description = "Value to be pasted into GitHub variable LAUNCH_TEMPLATE_ID"
+  value       = module.compute.launch_template_id
+}
+
+output "asg_name" {
+  description = "Value to be pasted into GitHub variable ASG_NAME"
+  value       = module.compute.asg_name
+}
+
 output "ecr_repository_url" {
   description = "URL of ECR repository to push image"
   value       = aws_ecr_repository.app.repository_url
