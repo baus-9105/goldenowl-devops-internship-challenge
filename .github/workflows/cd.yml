@@ -1,0 +1,190 @@
+name: CD - Deploy to EC2 ASG
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      skip_refresh:
+        description: "Just build & push image (ignore Instance Refresh)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: 'cd-ec2-asg'
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPOSITORY: goldenowl-app
+  APP_PORT: "3000"
+  CONTAINER_NAME: goldenowl-app
+
+jobs:
+  deploy:
+    name: Build, Push ECR & Refresh ASG
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate required environment variables
+        run: |
+          : "${LAUNCH_TEMPLATE_ID:?Missing GitHub environment variable LAUNCH_TEMPLATE_ID}"
+          : "${ASG_NAME:?Missing GitHub environment variable ASG_NAME}"
+        env:
+          LAUNCH_TEMPLATE_ID: ${{ vars.LAUNCH_TEMPLATE_ID }}
+          ASG_NAME: ${{ vars.ASG_NAME }}
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Resolve ECR image tags
+        id: image
+        run: |
+          REGISTRY="${{ steps.login-ecr.outputs.registry }}"
+          REPO="${{ env.ECR_REPOSITORY }}"
+          SHA="${{ github.sha }}"
+          echo "uri=${REGISTRY}/${REPO}:${SHA}" >> "$GITHUB_OUTPUT"
+          echo "latest_uri=${REGISTRY}/${REPO}:latest" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image to ECR
+        uses: docker/build-push-action@v7
+        with:
+          context: src
+          file: src/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.image.outputs.uri }}
+            ${{ steps.image.outputs.latest_uri }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create new Launch Template version with image URI
+        id: lt
+        env:
+          LAUNCH_TEMPLATE_ID: ${{ vars.LAUNCH_TEMPLATE_ID }}
+        run: |
+          IMAGE_URI="${{ steps.image.outputs.uri }}"
+
+          USER_DATA=$(cat <<EOF | base64 -w 0
+          #!/bin/bash
+          set -euxo pipefail
+
+          dnf install -y docker
+          systemctl enable --now docker
+
+          aws ecr get-login-password --region ${AWS_REGION} \
+            | docker login --username AWS --password-stdin ${IMAGE_URI%%/*}
+
+          docker pull ${IMAGE_URI}
+          docker rm -f ${CONTAINER_NAME} || true
+          docker run -d \
+            --name ${CONTAINER_NAME} \
+            --restart always \
+            -e NODE_ENV=production \
+            -p ${APP_PORT}:${APP_PORT} \
+            ${IMAGE_URI}
+          EOF
+          )
+
+          NEW_VERSION=$(aws ec2 create-launch-template-version \
+            --region "${AWS_REGION}" \
+            --launch-template-id "${LAUNCH_TEMPLATE_ID}" \
+            --source-version '$Latest' \
+            --version-description "cd-${GITHUB_SHA::7}" \
+            --launch-template-data "{\"UserData\":\"${USER_DATA}\"}" \
+            --query 'LaunchTemplateVersion.VersionNumber' \
+            --output text)
+
+          aws ec2 modify-launch-template \
+            --region "${AWS_REGION}" \
+            --launch-template-id "${LAUNCH_TEMPLATE_ID}" \
+            --default-version "${NEW_VERSION}"
+
+          echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Start ASG Instance Refresh
+        id: refresh
+        if: ${{ inputs.skip_refresh != true }}
+        env:
+          ASG_NAME: ${{ vars.ASG_NAME }}
+        run: |
+          REFRESH_ID=$(aws autoscaling start-instance-refresh \
+            --region "${AWS_REGION}" \
+            --auto-scaling-group-name "${ASG_NAME}" \
+            --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":90}' \
+            --query 'InstanceRefreshId' \
+            --output text)
+
+          echo "refresh_id=${REFRESH_ID}" >> "$GITHUB_OUTPUT"
+          echo "Started Instance Refresh: ${REFRESH_ID}"
+
+          for i in $(seq 1 60); do
+            STATUS=$(aws autoscaling describe-instance-refreshes \
+              --region "${AWS_REGION}" \
+              --auto-scaling-group-name "${ASG_NAME}" \
+              --instance-refresh-ids "${REFRESH_ID}" \
+              --query 'InstanceRefreshes[0].Status' \
+              --output text)
+
+            echo "Attempt ${i}: status=${STATUS}"
+            if [ "${STATUS}" = "Successful" ]; then
+              exit 0
+            fi
+            if [ "${STATUS}" = "Failed" ] || [ "${STATUS}" = "Cancelled" ]; then
+              aws autoscaling describe-instance-refreshes \
+                --region "${AWS_REGION}" \
+                --auto-scaling-group-name "${ASG_NAME}" \
+                --instance-refresh-ids "${REFRESH_ID}" \
+                --query 'InstanceRefreshes[0].StatusReason' \
+                --output text
+              exit 1
+            fi
+            sleep 15
+          done
+
+          echo "Timed out waiting for Instance Refresh"
+          exit 1
+
+      - name: Smoke test ALB health endpoint
+        if: ${{ inputs.skip_refresh != true && vars.ALB_DNS_NAME != '' }}
+        run: |
+          for i in $(seq 1 12); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://${{ vars.ALB_DNS_NAME }}/" || true)
+            echo "Health check ${i}: HTTP ${CODE}"
+            if [ "${CODE}" = "200" ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Write deployment summary
+        env:
+          LAUNCH_TEMPLATE_ID: ${{ vars.LAUNCH_TEMPLATE_ID }}
+          ASG_NAME: ${{ vars.ASG_NAME }}
+        run: |
+          {
+            echo "### CD Deployment Summary"
+            echo "- **Image:** \`${{ steps.image.outputs.uri }}\`"
+            echo "- **Launch Template:** \`${LAUNCH_TEMPLATE_ID}\` (version \`${{ steps.lt.outputs.version }}\`)"
+            echo "- **ASG:** \`${ASG_NAME}\`"
+            echo "- **Instance Refresh ID:** \`${{ steps.refresh.outputs.refresh_id || 'skipped' }}\`"
+            if [ -n "${{ vars.ALB_DNS_NAME }}" ]; then
+              echo "- **Deployment Link:** http://${{ vars.ALB_DNS_NAME }}/"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
