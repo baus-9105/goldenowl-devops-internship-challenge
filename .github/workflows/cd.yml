@@ -105,34 +105,52 @@ jobs:
           NEW_VERSION=$(aws ec2 create-launch-template-version \
             --region "${AWS_REGION}" \
             --launch-template-id "${LAUNCH_TEMPLATE_ID}" \
-            --source-version '$Latest' \
+            --source-version '$Default' \
             --version-description "cd-${GITHUB_SHA::7}" \
             --launch-template-data "{\"UserData\":\"${USER_DATA}\"}" \
             --query 'LaunchTemplateVersion.VersionNumber' \
             --output text)
 
-          aws ec2 modify-launch-template \
-            --region "${AWS_REGION}" \
-            --launch-template-id "${LAUNCH_TEMPLATE_ID}" \
-            --default-version "${NEW_VERSION}"
-
           echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Start ASG Instance Refresh
+      - name: Start ASG Instance Refresh (with Auto Rollback)
         id: refresh
         if: ${{ inputs.skip_refresh != true }}
         env:
           ASG_NAME: ${{ vars.ASG_NAME }}
+          LAUNCH_TEMPLATE_ID: ${{ vars.LAUNCH_TEMPLATE_ID }}
+          NEW_VERSION: ${{ steps.lt.outputs.version }}
         run: |
+          CURRENT_ASG_VERSION=$(aws autoscaling describe-auto-scaling-groups \
+            --region "${AWS_REGION}" \
+            --auto-scaling-group-names "${ASG_NAME}" \
+            --query 'AutoScalingGroups[0].LaunchTemplate.Version' \
+            --output text)
+
+          if [ "${CURRENT_ASG_VERSION}" = '$Latest' ] || [ "${CURRENT_ASG_VERSION}" = '$Default' ]; then
+            CURRENT_DEFAULT_VERSION=$(aws ec2 describe-launch-templates \
+              --region "${AWS_REGION}" \
+              --launch-template-ids "${LAUNCH_TEMPLATE_ID}" \
+              --query 'LaunchTemplates[0].DefaultVersionNumber' \
+              --output text)
+
+            echo "Pinning ASG from ${CURRENT_ASG_VERSION} to numeric version ${CURRENT_DEFAULT_VERSION} before refresh..."
+            aws autoscaling update-auto-scaling-group \
+              --region "${AWS_REGION}" \
+              --auto-scaling-group-name "${ASG_NAME}" \
+              --launch-template "LaunchTemplateId=${LAUNCH_TEMPLATE_ID},Version=${CURRENT_DEFAULT_VERSION}"
+          fi
+
           REFRESH_ID=$(aws autoscaling start-instance-refresh \
             --region "${AWS_REGION}" \
             --auto-scaling-group-name "${ASG_NAME}" \
-            --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":90}' \
+            --desired-configuration "{\"LaunchTemplate\":{\"LaunchTemplateId\":\"${LAUNCH_TEMPLATE_ID}\",\"Version\":\"${NEW_VERSION}\"}}" \
+            --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":90,"AutoRollback":true}' \
             --query 'InstanceRefreshId' \
             --output text)
 
           echo "refresh_id=${REFRESH_ID}" >> "$GITHUB_OUTPUT"
-          echo "Started Instance Refresh: ${REFRESH_ID}"
+          echo "Started Instance Refresh: ${REFRESH_ID} (LT version ${NEW_VERSION}, AutoRollback enabled)"
 
           for i in $(seq 1 60); do
             STATUS=$(aws autoscaling describe-instance-refreshes \
@@ -143,10 +161,18 @@ jobs:
               --output text)
 
             echo "Attempt ${i}: status=${STATUS}"
+
             if [ "${STATUS}" = "Successful" ]; then
+              aws ec2 modify-launch-template \
+                --region "${AWS_REGION}" \
+                --launch-template-id "${LAUNCH_TEMPLATE_ID}" \
+                --default-version "${NEW_VERSION}"
               exit 0
             fi
-            if [ "${STATUS}" = "Failed" ] || [ "${STATUS}" = "Cancelled" ]; then
+
+            if [ "${STATUS}" = "Failed" ] || [ "${STATUS}" = "Cancelled" ] || \
+               [ "${STATUS}" = "RollbackSuccessful" ] || [ "${STATUS}" = "RollbackFailed" ]; then
+              echo "Deployment did not succeed (final status: ${STATUS})"
               aws autoscaling describe-instance-refreshes \
                 --region "${AWS_REGION}" \
                 --auto-scaling-group-name "${ASG_NAME}" \
@@ -155,6 +181,7 @@ jobs:
                 --output text
               exit 1
             fi
+
             sleep 15
           done
 

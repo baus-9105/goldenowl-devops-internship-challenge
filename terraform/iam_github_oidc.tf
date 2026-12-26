@@ -78,9 +78,24 @@ data "aws_iam_policy_document" "github_cd_permissions" {
       "ec2:CreateLaunchTemplateVersion",
       "ec2:ModifyLaunchTemplate",
       "ec2:DescribeLaunchTemplates",
-      "ec2:DescribeLaunchTemplateVersions"
+      "ec2:DescribeLaunchTemplateVersions",
+      "ec2:RunInstances",
+      "ec2:CreateTags"
     ]
     resources = ["*"]
+  }
+
+  statement {
+    sid       = "PassEC2RoleToLaunchTemplate"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.ec2_app.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ec2.amazonaws.com"]
+    }
   }
 
   statement {
@@ -88,6 +103,8 @@ data "aws_iam_policy_document" "github_cd_permissions" {
     effect = "Allow"
     actions = [
       "autoscaling:StartInstanceRefresh",
+      "autoscaling:RollbackInstanceRefresh",
+      "autoscaling:UpdateAutoScalingGroup",
       "autoscaling:DescribeAutoScalingGroups",
       "autoscaling:DescribeInstanceRefreshes"
     ]

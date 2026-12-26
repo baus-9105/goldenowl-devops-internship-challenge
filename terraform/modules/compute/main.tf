@@ -82,13 +82,14 @@ resource "aws_autoscaling_group" "app" {
 
   launch_template {
     id      = aws_launch_template.app.id
-    version = "$Latest"
+    version = aws_launch_template.app.latest_version
   }
 
   instance_refresh {
     strategy = "Rolling"
     preferences {
       min_healthy_percentage = 50
+      auto_rollback          = true
     }
   }
 
@@ -109,7 +110,10 @@ resource "aws_autoscaling_group" "app" {
 
   lifecycle {
     create_before_destroy = true
-    ignore_changes        = [desired_capacity]
+    ignore_changes = [
+      desired_capacity,
+      launch_template[0].version,
+    ]
   }
 }
 
