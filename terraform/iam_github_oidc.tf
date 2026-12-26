@@ -34,7 +34,10 @@ data "aws_iam_policy_document" "github_cd_assume" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/master"]
+      values = [
+        "repo:${var.github_repo}:environment:production",
+        "repo:${replace(var.github_repo, "/", "@*/")}@*:environment:production",
+      ]
     }
   }
 }
@@ -73,6 +76,7 @@ data "aws_iam_policy_document" "github_cd_permissions" {
     effect = "Allow"
     actions = [
       "ec2:CreateLaunchTemplateVersion",
+      "ec2:ModifyLaunchTemplate",
       "ec2:DescribeLaunchTemplates",
       "ec2:DescribeLaunchTemplateVersions"
     ]
