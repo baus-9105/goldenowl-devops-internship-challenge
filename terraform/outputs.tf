@@ -32,3 +32,18 @@ output "app_sg_id" {
   description = "Security Group ID attached to EC2 instances"
   value       = module.network.app_sg_id
 }
+
+output "ecr_repository_url" {
+  description = "URL of ECR repository to push image"
+  value       = aws_ecr_repository.app.repository_url
+}
+
+output "ec2_instance_profile_name" {
+  description = "Name of IAM Instance Profile attached to Launch Template"
+  value       = aws_iam_instance_profile.ec2_app.name
+}
+
+output "github_cd_role_arn" {
+  description = "Value to be pasted into GitHub Secret AWS_CD_ROLE_ARN"
+  value       = aws_iam_role.github_cd.arn
+}

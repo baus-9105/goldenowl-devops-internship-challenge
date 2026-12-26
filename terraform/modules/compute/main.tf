@@ -29,6 +29,12 @@ resource "aws_launch_template" "app" {
   instance_type = var.instance_type
 
   vpc_security_group_ids = [var.app_sg_id]
+  dynamic "iam_instance_profile" {
+    for_each = var.iam_instance_profile_name != null ? [var.iam_instance_profile_name] : []
+    content {
+      name = iam_instance_profile.value
+    }
+  }
 
   metadata_options {
     http_endpoint               = "enabled"

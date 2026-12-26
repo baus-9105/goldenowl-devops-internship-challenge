@@ -29,12 +29,13 @@ module "alb" {
 module "compute" {
   source = "./modules/compute"
 
-  private_subnet_ids = module.network.private_subnet_ids
-  app_sg_id          = module.network.app_sg_id
-  target_group_arn   = module.alb.target_group_arn
-  instance_type      = "t3.micro"
-  min_size           = 2
-  max_size           = 4
-  desired_capacity   = 2
-  common_tags        = local.common_tags
+  private_subnet_ids        = module.network.private_subnet_ids
+  app_sg_id                 = module.network.app_sg_id
+  target_group_arn          = module.alb.target_group_arn
+  instance_type             = "t3.micro"
+  iam_instance_profile_name = aws_iam_instance_profile.ec2_app.name
+  min_size                  = 2
+  max_size                  = 4
+  desired_capacity          = 2
+  common_tags               = local.common_tags
 }

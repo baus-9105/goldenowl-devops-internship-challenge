@@ -19,6 +19,12 @@ variable "instance_type" {
   default     = "t3.micro"
 }
 
+variable "iam_instance_profile_name" {
+  type        = string
+  description = "IAM Instance Profile name attached to EC2 instances in the Launch Template"
+  default     = null
+}
+
 variable "min_size" {
   type        = number
   description = "Minimum number of instances in the ASG"
