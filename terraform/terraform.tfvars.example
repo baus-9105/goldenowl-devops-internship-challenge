@@ -1,3 +1,5 @@
-region = "ap-southeast-1"
-azs = ["ap-southeast-1a", "ap-southeast-1b"]
-base_cidr = "10.0.0.0/16"
+region                      = "ap-southeast-1"
+azs                         = ["ap-southeast-1a", "ap-southeast-1b"]
+base_cidr                   = "10.0.0.0/16"
+github_repo                 = "baus-9105/goldenowl-devops-internship-challenge"
+create_github_oidc_provider = true
