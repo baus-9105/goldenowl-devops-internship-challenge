@@ -96,7 +96,7 @@ jobs:
             --name ${CONTAINER_NAME} \
             --restart always \
             -e NODE_ENV=production \
-            -p ${APP_PORT}:${APP_PORT} \
+            -p 80:${APP_PORT} \
             ${IMAGE_URI}
           EOF
           )
