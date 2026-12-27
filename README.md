@@ -6,7 +6,7 @@ End-to-end containerized deployment of a Node.js Express application on AWS usin
 
 ## Live Deployment
 
-- **Deployment URL:** `http://app-lb-1047278145.ap-southeast-2.elb.amazonaws.com/`
+- **Deployment URL:** http://app-lb-1574684143.ap-southeast-2.elb.amazonaws.com/
 - **Expected Response (`HTTP 200`):**
   ```json
   {
@@ -18,11 +18,7 @@ End-to-end containerized deployment of a Node.js Express application on AWS usin
 
 ## Visual Flow Diagram
 
-> Manually created architecture and CI/CD workflow diagram:
-
 ![CI/CD Workflow and AWS Architecture Diagram](docs/architecture-diagram.png)
-
-<!-- TODO: Save your hand-drawn diagram (Draw.io / Excalidraw / Eraser) to docs/architecture-diagram.png or update the path above -->
 
 ---
 
@@ -34,7 +30,8 @@ End-to-end containerized deployment of a Node.js Express application on AWS usin
 │   └── workflows/
 │       ├── ci.yml                  # CI: lint, format, unit tests, Docker build, Trivy scan
 │       └── cd.yml                  # CD: OIDC auth, ECR push, LT version, ASG refresh + auto-rollback
-├── docs/                           # Manually created architecture & CI/CD diagram
+├── docs/
+│   └── architecture-diagram.png    # Manually created architecture & CI/CD diagram
 ├── src/                            # Node.js Express application
 │   ├── Dockerfile                  # Multi-stage, distroless, non-root Dockerfile
 │   ├── .dockerignore
