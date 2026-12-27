@@ -64,6 +64,7 @@ resource "aws_launch_template" "app" {
   lifecycle {
     ignore_changes = [
       default_version,
+      description,
       user_data,
     ]
   }
