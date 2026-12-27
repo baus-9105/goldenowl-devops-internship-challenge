@@ -88,7 +88,7 @@ All AWS resources are provisioned via modular Terraform in [`terraform/`](terraf
 | **IAM & Security** | [`terraform/iam_ec2.tf`](terraform/iam_ec2.tf), [`terraform/iam_github_oidc.tf`](terraform/iam_github_oidc.tf) | **No SSH keys & no static AWS access keys.** EC2 instances use an IAM Instance Profile with `AmazonEC2ContainerRegistryReadOnly` and `AmazonSSMManagedInstanceCore` (debug via SSM Session Manager). GitHub Actions authenticates via **OIDC** (`sts:AssumeRoleWithWebIdentity`) restricted to the repository's `production` environment, with least-privilege permissions (`iam:PassRole` scoped strictly to the EC2 role and `ec2.amazonaws.com`). |
 
 ### State Drift Protection (`lifecycle`)
-- `aws_launch_template.app` uses `ignore_changes = [default_version, user_data]` so subsequent `terraform apply` runs do not revert application versions deployed by CD.
+- `aws_launch_template.app` uses `ignore_changes = [default_version, description, user_data]` so subsequent `terraform apply` runs do not revert application versions deployed by CD.
 - `aws_autoscaling_group.app` uses `create_before_destroy = true` and `ignore_changes = [desired_capacity, launch_template[0].version]` so Terraform respects active Auto Scaling counts and CD-managed template versions.
 
 ---
